@@ -75,6 +75,9 @@
 #if FELUCCA_UART
 #include "midi_uart.c"
 #endif
+#if BOARD_SMK37
+#include "smk_daw.h"          /* SMK-37: DAW mode, the map and its messages (seq.c: keys, pads; ui_daw.c: the rest) */
+#endif
 #define FELUCCA_ARRANGER 1
 #include "arranger.c"
 #include "seq.c"
@@ -98,6 +101,9 @@
 #endif
 #include "ui_menu.c"
 #include "ui_input.c"
+#if BOARD_SMK37
+#include "ui_daw.c"           /* SMK-37: DAW mode: its input, screens, lights and map editor */
+#endif
 #ifndef FELUCCA_FLASH
 #define FELUCCA_FLASH 1          /* flash driver + storage.c */
 #endif

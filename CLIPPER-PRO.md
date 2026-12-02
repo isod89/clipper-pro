@@ -106,6 +106,34 @@ adapter to DIN): the same stream as USB MIDI out (the keys, the pads, the wheels
 sequencer on the channel out, SEND CC), with or without a computer. The SMK-37 has no MIDI input jack (its pin is a
 key-matrix row): MIDI in is over USB.
 
+## DAW mode
+
+Press **<** and **>** together (or HOME menu > MIDI > **MODE**): the keyboard becomes a MIDI controller for your DAW —
+every control sends MIDI over USB (and the TRS jack) instead of playing the sound; press both again to come back. A
+screen says which mode you are in for a moment.
+
+- **The 37 keys** are a piano keyboard: C3 the lowest at octave 0, OCT- / OCT+ the octave (both together: 0), on
+  **CHANNEL** (HOME menu > MIDI > CHANNEL, 1..16).
+- **The 8 knobs** (KNOB BANK: bank A / B), the **4 faders** (FADER BANK: A / B) and the **16 pads** (both bank buttons
+  together: the pads' bank) send what the **CC MAP** says. The default: the knobs CC 70..77 (bank B 102..109), the
+  faders CC 20..23 (B 24..27), the pads notes on channel 10 (PAD 1..8 the top row, PAD 9..16 the bottom row), the
+  buttons CC, the pitch wheel pitch bend, the mod wheel CC 1. **KNOBS** ABSOLUTE or RELATIVE (64 ± the steps).
+- **The 13 buttons** send too (SEQ PLAY, SEQ REC, SEQ, FX, PARA, ARP, NOTE REPEAT, SCALE, CHORD, GLOBE, BT; < and >
+  only when let go, so both together stay the mode switch).
+- **PATCH** tapped: **LOCAL** ON / OFF — with LOCAL ON the keys and NOTE pads also play the sound (a GM drum note on a
+  pad plays the kit); held: the menu, which opens at DAW > MODE.
+- **The map editor**: PATCH held + OCT+ (or HOME menu > DAW > EDIT MAP). Touch a control — turn a knob, move a fader or
+  a wheel, hit a pad, press a button — then KNOB 1 (K5) its TYPE (OFF, CC, CC TOGGLE, NOTE, MMC, PITCH BEND), K6 its
+  NUMBER, K7 its CHANNEL (0: CHANNEL); OCT+ the next control, OCT- done. The editor edits the USER map and puts it in
+  use (CC MAP: USER); the DEFAULT map stays as it is.
+- The screen shows the mode, CHANNEL, LOCAL, the last control touched (its message and value) and the knobs as bars.
+  The pads light by kind: a NOTE pad blue (bank A) or green (B), a CC pad yellow, a CC TOGGLE lit while on.
+- The sequencer stops on the way in. MIDI in still plays the sound, so the DAW can play Clipper while the keyboard
+  drives the DAW.
+- Your MODE, CHANNEL, LOCAL, CC MAP and KNOBS are kept in flash (the SMK-37's DAW sectors, the same place and format
+  as SLOOP Pro's: switching between the ports keeps them). The web editor can read and write the map too (DAW MAP,
+  commands 80 / 81, as SLOOP Pro's).
+
 ## What is kept, and where
 
 Clipper Pro stores what Clipper stores (the settings, the working sound, the user presets, the FM6 bank) in the

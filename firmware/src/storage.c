@@ -22,6 +22,13 @@
  * left: A/B needs no two neighbours); the FM6 patch bank (fm6_bank.c, SLOOP 2.4): 0xE5000 / 0xE6000, the first
  * two sectors of the free 0xE5000..0xFBFFF after the update staging (FL_FM6, fm1_flash.h) */
 enum { OBJ_SETTINGS, OBJ_PROJECT0, OBJ_UPRESET0 = OBJ_PROJECT0 + 4, OBJ_AUTOSAVE = OBJ_UPRESET0 + 2, OBJ_FM6BANK, OBJ_COUNT };
+#if BOARD_SMK37
+#define OBJ_DAW OBJ_COUNT                      /* SMK-37: DAW mode, its settings and USER map (project.c), 0xB3000 / 0xB4000
+                                                * (as SLOOP's: the map survives a switch between the ports) */
+#define ST_NOBJ (OBJ_COUNT + 1)
+#else
+#define ST_NOBJ OBJ_COUNT
+#endif
 
 typedef struct {
     uint32_t magic;
@@ -52,16 +59,20 @@ static uint32_t st_crc32(const void *p, uint32_t n)   /* zlib CRC-32, 4 bits per
 #if BOARD_SMK37
 /* SMK-37 Pro (see the fm1-to-smk37 guide): every object in FL_DATA 0x9D000..0xBAFFF (the stock VM),
  * A/B neighbours: projects 0x9D000..0xA4FFF, user preset banks 0xA5000..0xA8FFF, autosave 0xA9000 /
- * 0xAA000, FM6 bank 0xAB000 / 0xAC000, settings 0xAD000 / 0xAE000; 0xAF000..0xBAFFF spare. Never near
+ * 0xAA000, FM6 bank 0xAB000 / 0xAC000, settings 0xAD000 / 0xAE000; the owner tag 0xAF000; 0xB0000..0xB2FFF left alone
+ * (the stock firmware's); DAW mode 0xB3000 / 0xB4000 (OBJ_DAW, as SLOOP's); 0xB5000..0xBAFFF spare. Never near
  * BTIF / USRTRIM (0xC0000..0xC1FFF) or key_mac (0xFF000). */
 #define ST_SMK_BASE 0x9D000u
 #define ST_SMK_SECTORS (2u * OBJ_COUNT)
+#define ST_OWNER_OFF (ST_SMK_BASE + ST_SMK_SECTORS * ST_SECTOR)
 _Static_assert(ST_SMK_BASE + ST_SMK_SECTORS * ST_SECTOR <= 0xBB000u, "SMK store: past FL_DATA");
 static uint32_t st_sector(uint32_t obj, uint32_t copy)  /* flash offset of copy A (0) / B (1) */
 {
     static const uint8_t ORDER[OBJ_COUNT] = {
         [OBJ_PROJECT0] = 0, [OBJ_PROJECT0 + 1] = 1, [OBJ_PROJECT0 + 2] = 2, [OBJ_PROJECT0 + 3] = 3,
         [OBJ_UPRESET0] = 4, [OBJ_UPRESET0 + 1] = 5, [OBJ_AUTOSAVE] = 6, [OBJ_FM6BANK] = 7, [OBJ_SETTINGS] = 8};
+    if (obj == OBJ_DAW)
+        return ST_OWNER_OFF + (4u + (copy & 1u)) * ST_SECTOR;   /* (0xB3000 / 0xB4000, as SLOOP's OBJ_DAW) */
     return ST_SMK_BASE + (ORDER[obj % OBJ_COUNT] * 2u + (copy & 1u)) * ST_SECTOR;
 }
 
@@ -78,8 +89,10 @@ static uint32_t st_sector(uint32_t obj, uint32_t copy)  /* flash offset of copy 
 #ifndef FELUCCA_DATA_UNTAGGED_OK
 #define FELUCCA_DATA_UNTAGGED_OK 1
 #endif
-#define ST_OWNER_OFF (ST_SMK_BASE + ST_SMK_SECTORS * ST_SECTOR)
 _Static_assert(ST_OWNER_OFF + ST_SECTOR <= 0xBB000u, "SMK store owner: past FL_DATA");
+#if BOARD_SMK37
+_Static_assert(ST_OWNER_OFF + 6u * ST_SECTOR <= 0xBB000u, "SMK store: OBJ_DAW past FL_DATA");
+#endif
 static uint8_t st_owner_cleared;                /* (the UI may say so) */
 static void st_owner_check(void)
 {

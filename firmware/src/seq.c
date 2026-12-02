@@ -2475,6 +2475,142 @@ static void audition_block(void)
 }
 
 #if BOARD_SMK37
+/* DAW mode (smk_daw.h), the audio context's part: the 37 keys and the 16 pads. A key: a note on CHANNEL, C3 (48) the
+ * lowest at octave 0 (OCT- / OCT+), at its velocity; a pad: its entry of the pad bank. LOCAL ON: a key also plays the
+ * selected track, a NOTE pad the drum kit (a GM drum note). What a press sent, its release ends, whatever changed
+ * meanwhile (the map, the bank, LOCAL, the mode). While the map is edited (daw_edit) a pad only picks itself */
+static uint8_t daw_isr;                           /* the mode the keys last ran in (follows daw_on) */
+static uint8_t daw_edit;                          /* the map editor is up (ui_daw.c): 1 waiting for a control, 2 setting one */
+static int8_t daw_oct;                            /* the keys' octave, -3..3 (OCT- / OCT+) */
+static uint8_t daw_pbank;                         /* the pads' bank (KNOB BANK + FADER BANK) */
+static uint32_t daw_kprev;                        /* the 27 note keys as last seen (fm1_in.knotes) */
+static uint8_t daw_knote[FM1_NKEY], daw_kch[FM1_NKEY], daw_ktrk[FM1_NKEY];   /* a key's note + 1 sent, its channel,
+                                                                              * its LOCAL track + 1 (0: none) */
+static uint32_t daw_prel[SMK_NPAD];               /* a pad's release: its packet (0 none) */
+static uint8_t daw_plocal[SMK_NPAD];              /* a pad's LOCAL drum note + 1 */
+static uint16_t daw_pdown;                        /* pads held (the lights) */
+static uint8_t daw_tog[DAW_N];                    /* CC TOGGLE states (pads here, buttons ui_daw.c) */
+static uint32_t daw_tog_t[DAW_N] __attribute__((section(".pool")));   /* (their last flip, ms | 1) */
+static volatile uint8_t daw_touch_pad;            /* a pad hit: entry + 1 (the editor picks it; the screen shows it) */
+static volatile uint16_t daw_last, daw_last_v;    /* the last control: entry + 1 (DAW_KEYS + 1: a key), the value sent */
+static volatile uint32_t daw_last_n;              /* (bumped by each: the screen redraws) */
+static void daw_shown(uint32_t i, uint32_t v)
+{
+    daw_last = (uint16_t)(i + 1u);
+    daw_last_v = (uint16_t)v;
+    daw_last_n++;
+}
+static void daw_key(uint32_t k, uint32_t v)       /* keybed key k (0 = the lowest C), velocity v (0: let go) */
+{
+    if (k >= FM1_NKEY)
+        return;
+    if (!v) {
+        if (!daw_knote[k])
+            return;
+        midi_out_event(daw_note_pkt(daw_kch[k], daw_knote[k] - 1u, 0));
+        if (daw_ktrk[k])
+            input_off(&trk[(daw_ktrk[k] - 1u) % NTRK], daw_knote[k] - 1u);
+        daw_knote[k] = daw_ktrk[k] = 0;
+        return;
+    }
+    if (daw_knote[k])
+        return;
+    {
+        int32_t n = (int32_t)DAW_NOTE0 + (int32_t)k + 12 * daw_oct;
+        uint32_t note = (uint32_t)(n < 0 ? 0 : n > 127 ? 127 : n);
+        daw_knote[k] = (uint8_t)(note + 1u);
+        daw_kch[k] = (uint8_t)((daw_ch - 1u) & 15u);
+        midi_out_event(daw_note_pkt(daw_kch[k], note, v));
+        if (daw_local && !midi_local_off) {       /* LOCAL ON: the key plays the selected track too */
+            daw_ktrk[k] = (uint8_t)(song.sel % NTRK + 1u);
+            input_on(&trk[song.sel % NTRK], note, v);
+        }
+        daw_shown(DAW_KEYS, note << 8 | v);
+    }
+}
+static void daw_pad(uint32_t pad, uint32_t v)     /* hardware pad (PAD pad + 1), velocity v (0: let go) */
+{
+    uint32_t i = DAW_PAD0 + 16u * (daw_pbank & 1u) + pad, p[2];
+    daw_ent_t e;
+    pad &= 15u;
+    if (!v) {
+        daw_pdown &= (uint16_t)~(1u << pad);
+        if (daw_prel[pad])
+            midi_out_event(daw_prel[pad]);
+        if (daw_plocal[pad])
+            input_off(TDRUM, daw_plocal[pad] - 1u);
+        daw_prel[pad] = 0;
+        daw_plocal[pad] = 0;
+        return;
+    }
+    if ((daw_pdown >> pad) & 1u)
+        return;
+    daw_pdown |= (uint16_t)(1u << pad);
+    daw_touch_pad = (uint8_t)(i + 1u);
+    if (daw_edit)
+        return;
+    e = daw_ent(i);
+    if (e.type == DT_TOG) {
+        if (!daw_toggle(&daw_tog[i], &daw_tog_t[i], fm1_ms))
+            return;
+        v = daw_tog[i] ? 127u : 0u;
+    } else if (e.type == DT_CC) {
+        v = 127u;
+    }
+    daw_shown(i, v);
+    if (!daw_msg(&e, v, p))
+        return;                                   /* (OFF: the screen says so) */
+    midi_out_event(p[0]);
+    if (e.type == DT_NOTE) {
+        daw_prel[pad] = daw_note_pkt(daw_chan(&e), e.num, 0);
+        if (daw_local && !midi_local_off && e.num >= 35u && e.num <= 81u) {   /* (a GM drum note: the kit's sound) */
+            daw_plocal[pad] = (uint8_t)(e.num + 1u);
+            input_on(TDRUM, e.num, v);
+        }
+    } else if (e.type == DT_CC) {
+        daw_prel[pad] = daw_cc_pkt(daw_chan(&e), e.num, 0);
+    }
+}
+static void daw_all_off(void)                     /* back to SYNTH: every note and held CC of the keys and pads ends */
+{
+    uint32_t k;
+    for (k = 0; k < FM1_NKEY; k++)
+        daw_key(k, 0);
+    for (k = 0; k < SMK_NPAD; k++)
+        if (daw_pdown & (1u << k))
+            daw_pad(k, 0);
+}
+/* the keys follow the mode: to DAW, the synth's keys let go (their notes, and their MIDI, end) and the keys still down
+ * stay silent; to SYNTH, the DAW's notes end and the keys still down stay silent too */
+static void daw_follow(void)
+{
+    uint32_t k;
+    if (daw_isr == daw_on)
+        return;
+    if (daw_on) {
+        for (k = 0; k < 27u; k++)
+            if ((kb_prev >> k) & 1u)
+                key_up(k);
+        kb_prev = 0;
+        daw_kprev = fm1_in.knotes;
+    } else {
+        daw_all_off();
+        kb_prev = fm1_in.notes;
+    }
+    daw_isr = daw_on;
+}
+static void daw_keys_block(void)                  /* the 27 note keys (the outer ten and the pads: ext_keys_block) */
+{
+    uint32_t cur = fm1_in.knotes, ch = cur ^ daw_kprev, k;
+    for (k = 0; ch && k < 27u; k++)
+        if ((ch >> k) & 1u)
+            daw_key(SMK_KEY_F3 + k, (cur >> k) & 1u ? key_vel(k) : 0u);
+    daw_kprev = cur;
+}
+static void daw_wheels(int32_t b, int32_t m);     /* ui_daw.c (the wheels are the audio context's here) */
+#endif
+
+#if BOARD_SMK37
 /* the SMK's 10 keys beyond the FM-1's 27 (C3..E3 below, G#5..C6 above), in PLAY. Clipper: the sound's notes; a synth track: plain notes,
  * chromatic from the FM-1 key map (53 = F3), with OCT and TRANS. The drum track: more drums, as the 27 keys do
  * (a white key a sound, a black key the white key's left of it): C3 KICK, D3 SNARE, E3 HAT below; A5 OPEN HAT,
@@ -2487,6 +2623,15 @@ static void ext_keys_block(void)
     while ((e = smk_extkey_take()) >= 0) {
         uint32_t k = (uint32_t)e >> 8, v = (uint32_t)e & 0xFFu, sel = song.sel % NTRK, mc;
         track_t *t = &trk[sel];
+        if (k >= SMK_EXT_DAW) {                       /* DAW mode: a pad */
+            if (k - SMK_EXT_DAW < SMK_NPAD)
+                daw_pad(k - SMK_EXT_DAW, v);
+            continue;
+        }
+        if (k < FM1_NKEY && (daw_knote[k] || (v && daw_isr))) {   /* DAW mode: an outer key (or the release of one) */
+            daw_key(k, v);
+            continue;
+        }
         if (k >= FM1_NKEY)
             continue;
         if (!v) {
@@ -2534,7 +2679,9 @@ static void ext_keys_block(void)
  * controls (part_ctl, track 1's): the pitch wheel is the pitch bend (its range: GLO > MIDI > BEND, AUTO the sound's own),
  * the mod wheel CC 1 (the MOD page's MW destination, the matrix's MW source), the pedal CC 64 (sustain). They go out
  * over MIDI on the channel out too, as the keys do; with GLO > MIDI > LOCAL OFF they only go out. The wheels calibrate
- * themselves (smk_wheel.h); the pedal learns its polarity at power-on (smk_pedal.h). */
+ * themselves (smk_wheel.h); the pedal learns its polarity at power-on (smk_pedal.h). In DAW mode (smk_daw.h) the wheels
+ * go to the map instead (ui_daw.c daw_wheels) and the pedal sends CC 64 on CHANNEL; the sound follows them with LOCAL
+ * ON only. */
 #include "smk_wheel.h"
 #include "smk_pedal.h"
 static int part_ctl_cc(track_t *t, uint32_t cc, uint32_t value);
@@ -2544,19 +2691,19 @@ static void smk_perf_block(void)
     static smk_pw_t pw;
     static smk_ped_t ped;
     static int32_t mlo, mhi, bend_sent, mw_sent = -1;
+    static uint8_t perf_isr;                      /* the mode the wheels last ran in (follows daw_isr) */
     int32_t m = fm1_in.wheel[1], mw, b, e;
     uint32_t mc = trk_midi_ch(0);
     part_ctl_t *c = &part_ctl[0];
     if (fm1_in.frames < 300u)                     /* (the readings settle) */
         return;
-    b = smk_pw_bend(&pw, fm1_in.wheel[0], fm1_ms) * 8191 / (SMK_PW_ST * 4096);   /* -8191..8191 */
-    if (!midi_local_off)
-        c->bend = (int16_t)(b * 4);               /* (as seq.c part_ctl_event: the 14-bit value - 8192, x 4) */
-    if (b != bend_sent && (b == 0 || b - bend_sent > 32 || bend_sent - b > 32 || b == 8191 || b == -8191)) {
-        uint32_t v = (uint32_t)(b + 8192);
-        bend_sent = b;
-        midi_out_event(0x0Eu | (0xE0u | mc) << 8 | (v & 127u) << 16 | (v >> 7) << 24);
+    if (daw_isr != perf_isr) {                    /* the mode changed: what went out on the synth's channel no
+                                                   * longer counts (ui_daw.c sends the map's own) */
+        perf_isr = daw_isr;
+        bend_sent = 0;
+        mw_sent = -1;
     }
+    b = smk_pw_bend(&pw, fm1_in.wheel[0], fm1_ms) * 8191 / (SMK_PW_ST * 4096);   /* -8191..8191 */
     if (!mhi) {
         mlo = m < MOD_LO ? m : MOD_LO;
         mhi = m > MOD_HI ? m : MOD_HI;
@@ -2567,6 +2714,32 @@ static void smk_perf_block(void)
         mhi = m;
     mw = mhi - m <= DEAD ? 0 : (mhi - m - DEAD) * 127 / (mhi - mlo - DEAD > 1 ? mhi - mlo - DEAD : 1);
     mw = clamp(mw, 0, 127);
+    if (daw_isr) {                                /* DAW mode: the wheels to the map (ui_daw.c daw_flush sends it),
+                                                   * the pedal CC 64 on CHANNEL; the sound follows them with LOCAL
+                                                   * ON only */
+        daw_wheels(b, mw);
+        if (daw_local && !midi_local_off) {
+            c->bend = (int16_t)(b * 4);           /* (as seq.c part_ctl_event: the 14-bit value - 8192, x 4) */
+            c->mw = (uint8_t)mw;
+        } else {
+            c->bend = 0;
+            c->mw = 0;
+        }
+        if ((e = smk_ped_sample(&ped, fm1_in.pedal, fm1_ms)) >= 0) {
+            uint32_t dc = (daw_ch - 1u) & 15u;
+            if (daw_local && !midi_local_off)
+                part_ctl_cc(&trk[0], 64u, e ? 127u : 0u);
+            midi_out_event(0x0Bu | (0xB0u | dc) << 8 | 64u << 16 | (e ? 127u : 0u) << 24);
+        }
+        return;
+    }
+    if (!midi_local_off)
+        c->bend = (int16_t)(b * 4);               /* (as seq.c part_ctl_event: the 14-bit value - 8192, x 4) */
+    if (b != bend_sent && (b == 0 || b - bend_sent > 32 || bend_sent - b > 32 || b == 8191 || b == -8191)) {
+        uint32_t v = (uint32_t)(b + 8192);
+        bend_sent = b;
+        midi_out_event(0x0Eu | (0xE0u | mc) << 8 | (v & 127u) << 16 | (v >> 7) << 24);
+    }
     if (mw != mw_sent && (mw == 0 || mw == 127 || mw - mw_sent > 1 || mw_sent - mw > 1)) {
         mw_sent = mw;
         if (!midi_local_off)
@@ -2606,9 +2779,14 @@ static void keyboard_block(void)
     uint32_t cur = fm1_in.notes, ch = cur ^ kb_prev, k, r;
     audition_block();
 #if BOARD_SMK37
+    daw_follow();                                     /* (DAW mode: the keys send MIDI, smk_daw.h) */
     ext_keys_block();
     smk_perf_block();                                 /* (Clipper Pro: the wheels and the pedal) */
     pick_aud_block();                                 /* (Clipper Pro: the SOUNDS pads' preview) */
+    if (daw_isr) {                                    /* DAW mode: the 27 keys send MIDI (smk_daw.h), nothing plays */
+        daw_keys_block();
+        return;
+    }
 #endif
     if (!(layer_buttons() & ly_bit[LY_ROLL]))         /* ARP up (and not locked): the rolls end (the keys stay silent) */
         for (r = 0; r < NROLL; r++)

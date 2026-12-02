@@ -1142,6 +1142,14 @@ static void ui_timers(void)
 static void vis_draw(void);                     /* ui_vis.c */
 static int vis_shown(void);
 static uint8_t vis_on, vis_shown_last, vis_name_t;   /* the visualiser (ui_vis.c): on, drawn last frame, its name's time */
+#if BOARD_SMK37
+static int daw_screen(void);                    /* ui_daw.c: DAW mode */
+static void daw_switch(uint32_t *pressed);
+static void daw_input(uint32_t pressed, uint32_t now);
+static void daw_leds(void);
+static void daw_set(uint32_t on, int splash);
+static void daw_edit_open(void);
+#endif
 static void ui_draw(void)
 {
     ui.frame++;
@@ -1150,6 +1158,13 @@ static void ui_draw(void)
         page_entered();
     }
     pads_tick();
+#if BOARD_SMK37
+    if (daw_screen()) {                                /* DAW mode, the mode's screen (ui_daw.c) */
+        ui_timers();
+        ui.force = 0;
+        return;
+    }
+#endif
     if (rec_go) {                                       /* the take started: say so */
         rec_go = 0;
         ui_message("RECORDING");

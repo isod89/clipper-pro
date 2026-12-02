@@ -104,6 +104,8 @@ $CC -Ifirmware/src -o "$OUT/smk_pedal_test" tests/smk_pedal_test.c
 run "Clipper Pro sustain pedal: polarity learnt at power-on, bounce, an open jack, never stuck" "$OUT/smk_pedal_test"
 $CC -o "$OUT/smk_midi_out_test" tests/smk_midi_out_test.c
 run "SMK-37 TRS MIDI OUT: the bytes, the ring, one byte at a time, no UART: no hang, no note left on" "$OUT/smk_midi_out_test"
+$CC -o "$OUT/smk_daw_test" tests/smk_daw_test.c
+run "SMK-37 DAW mode: the DEFAULT map, types, MIDI bytes (CC, notes, bend, MMC), knobs, toggles, rate, flash object" "$OUT/smk_daw_test"
 $CC -Ifirmware/src -o "$OUT/smk_midi_out_flush_test" tests/smk_midi_out_flush_test.c
 run "SMK-37 TRS MIDI OUT: a note-off dropped during a flush: the flush starts again, no note left on" "$OUT/smk_midi_out_flush_test"
 $CC -O2 -w -Ifirmware/hal -o "$OUT/smk_pad_test" tests/smk_pad_test.c -lm
@@ -119,6 +121,17 @@ smk_build() {
     grep -q 'smk_perf_block();' firmware/src/seq.c && echo built
 }
 run "Clipper Pro: the SMK-37 build compiles (-Wall -Werror); wheels, pedal and faders as MIDI controls" smk_build
+# DAW mode, the audio context's part: the keys and pads go to seq.c daw_* (not the synth) while in DAW mode, the pads
+# route through the HAL, the faders and the wheels to the map (ui_daw.c), and the settings are kept (project.c)
+daw_routed() {
+    sed -n '/^static void keyboard_block(void)/,/^}/p' firmware/src/seq.c | grep -q 'if (daw_isr) {' &&
+    sed -n '/^static void ext_keys_block(void)/,/^}/p' firmware/src/seq.c | grep -q 'daw_pad(k - SMK_EXT_DAW, v);' &&
+    sed -n '/^static void smk__padq(/,/^}/p' firmware/hal/smk_input.h | grep -q 'if (smk_pad_daw) {' &&
+    sed -n '/^static void smk_faders(void)/,/^}/p' firmware/src/main.c | grep -q 'if (daw_on) {' &&
+    sed -n '/^static void smk_perf_block(void)/,/^}/p' firmware/src/seq.c | grep -q 'daw_wheels(b, mw);' &&
+    sed -n '/^static void settings_save(void)/,/^}/p' firmware/src/project.c | grep -q 'daw_save();' && echo routed
+}
+run "SMK-37 DAW mode: keys, pads, faders, wheels and the volume knob routed; its settings kept" daw_routed
 # no divide by 0 (the FM-1 runs with the div0 trap off, hal/fm1_irq.h: a real one would give a wrong value
 # silently): the UI fuzz, the sequencer, the projects and a minute of random live use, with UBSan
 UBSAN="${CC_UB:-cc} -DCLIPPER_SYNTH=0 -O1 -w -fsanitize=integer-divide-by-zero -fno-sanitize-recover=integer-divide-by-zero -Ibuild/gen -Ifirmware/src -Ifirmware/hal"

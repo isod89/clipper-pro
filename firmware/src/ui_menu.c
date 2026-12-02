@@ -12,10 +12,11 @@
                                                     * kept in the LIGHTS setting), PAD THRESHOLD (in the KEYS setting: the
                                                     * SMK-37's keys have no lights), NOTES */
 enum { MI_COLOR, MI_ZOOM, MI_ACCEL, MI_LIGHTS, MI_KEYS, MI_NOTES, MI_SCOPE, MI_LOWCUT, MI_USB, MI_SERIAL, MI_RATE, MI_ADV,
-       MI_CLKOUT, MI_MPE, MI_CPU1, MI_PANEL, MI_ABOUT, MI_COUNT };
+       MI_CLKOUT, MI_MPE, MI_MODE, MI_DCH, MI_LOCAL, MI_DMAP, MI_KREL, MI_DEDIT, MI_CPU1, MI_PANEL, MI_ABOUT, MI_COUNT };
 static const char *const MI_NAME[MI_COUNT] = {"COLOR", "ZOOM", "KNOB ACCEL", "PAD LIGHTS", "PAD THRESHOLD", "NOTES",
                                               "PAD SCOPE", "SPEAKER LOWCUT", "USB AUDIO", "USB SERIAL", "USB RATE", "STEP ADVANCE",
-                                              "CLOCK OUT (USB)", "MPE (CH 2-16)", "2ND CORE", "HARDWARE CALIBRATION", "ABOUT"};
+                                              "CLOCK OUT (USB)", "MPE (CH 2-16)", "MODE", "CHANNEL", "LOCAL", "CC MAP", "KNOBS",
+                                              "EDIT MAP", "2ND CORE", "HARDWARE CALIBRATION", "ABOUT"};
 static const char *const PADL_NAME[3] = {"HIGH", "MID", "LOW"};
 static uint32_t padl_lvl(void) { return lights_lvl < 3u ? lights_lvl : 0u; }   /* 0 HIGH, 1 MID, 2 LOW */
 /* PAD THRESHOLD (smk_input.h smk_pad_level), kept in the KEYS setting: 0 MID (the default), 1 LOW, 2 HIGH, 3 MAX; shared
@@ -30,21 +31,41 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "ZOOM", "KNOB ACCEL", "LI
                                               "USB AUDIO", "USB SERIAL", "USB RATE", "STEP ADVANCE", "CLOCK OUT (USB)",
                                               "MPE (CH 2-16)", "2ND CORE", "HARDWARE CALIBRATION", "ABOUT"};
 #else
+#if BOARD_SMK37                                    /* (the groovebox build on the SMK-37: DAW mode too) */
+enum { MI_COLOR, MI_ZOOM, MI_ACCEL, MI_LIGHTS, MI_KEYS, MI_NOTES, MI_LOWCUT, MI_USB, MI_SERIAL, MI_RATE, MI_ADV, MI_CLKOUT,
+       MI_MODE, MI_DCH, MI_LOCAL, MI_DMAP, MI_KREL, MI_DEDIT, MI_CPU1, MI_PANEL, MI_ABOUT, MI_COUNT };
+static const char *const MI_NAME[MI_COUNT] = {"COLOR", "ZOOM", "KNOB ACCEL", "LIGHTS", "KEYS", "NOTES", "SPEAKER LOWCUT",
+                                              "USB AUDIO", "USB SERIAL", "USB RATE", "STEP ADVANCE", "CLOCK OUT (USB)",
+                                              "MODE", "CHANNEL", "LOCAL", "CC MAP", "KNOBS", "EDIT MAP",
+                                              "2ND CORE", "HARDWARE CALIBRATION", "ABOUT"};
+#else
 enum { MI_COLOR, MI_ZOOM, MI_ACCEL, MI_LIGHTS, MI_KEYS, MI_NOTES, MI_LOWCUT, MI_USB, MI_SERIAL, MI_RATE, MI_ADV, MI_CLKOUT,
        MI_CPU1, MI_PANEL, MI_ABOUT, MI_COUNT };
 static const char *const MI_NAME[MI_COUNT] = {"COLOR", "ZOOM", "KNOB ACCEL", "LIGHTS", "KEYS", "NOTES", "SPEAKER LOWCUT",
                                               "USB AUDIO", "USB SERIAL", "USB RATE", "STEP ADVANCE", "CLOCK OUT (USB)",
                                               "2ND CORE", "HARDWARE CALIBRATION", "ABOUT"};
 #endif
-/* (1.0, after SLOOP 2.7.1) SEQ: STEP ADVANCE */
+#endif
+/* (1.0, after SLOOP 2.7.1) SEQ: STEP ADVANCE. The SMK-37: DAW (smk_daw.h): LOCAL, CC MAP, KNOBS, EDIT MAP
+ * (MODE and CHANNEL are in MIDI) */
+#if BOARD_SMK37
+enum { MS_SCREEN, MS_LIGHTS, MS_AUDIO, MS_SEQ, MS_MIDI, MS_DAW, MS_SYSTEM, MS_COUNT };
+#else
 enum { MS_SCREEN, MS_LIGHTS, MS_AUDIO, MS_SEQ, MS_MIDI, MS_SYSTEM, MS_COUNT };
+#endif
 #if CLIPPER_SYNTH && BOARD_SMK37
-static const char *const MS_NAME[MS_COUNT] = {"SCREEN", "PADS", "AUDIO", "SEQ", "MIDI", "SYS"};   /* (the SMK-37: the
+static const char *const MS_NAME[MS_COUNT] = {"SCREEN", "PADS", "AUDIO", "SEQ", "MIDI", "DAW", "SYS"};   /* (the SMK-37: the
                                                  * LIGHTS section is the pads': PAD LIGHTS, PAD THRESHOLD, NOTES, PAD SCOPE) */
+#elif BOARD_SMK37
+static const char *const MS_NAME[MS_COUNT] = {"SCREEN", "LIGHTS", "AUDIO", "SEQ", "MIDI", "DAW", "SYS"};
 #else
 static const char *const MS_NAME[MS_COUNT] = {"SCREEN", "LIGHTS", "AUDIO", "SEQ", "MIDI", "SYS"};   /* (AUDIO: and USB) */
 #endif
-static const uint8_t MS_FIRST[MS_COUNT + 1] = {MI_COLOR, MI_LIGHTS, MI_LOWCUT, MI_ADV, MI_CLKOUT, MI_CPU1, MI_COUNT};   /* rows of each */
+#if BOARD_SMK37
+static const uint8_t MS_FIRST[MS_COUNT + 1] = {MI_COLOR, MI_LIGHTS, MI_LOWCUT, MI_ADV, MI_CLKOUT, MI_LOCAL, MI_CPU1, MI_COUNT};
+#else
+static const uint8_t MS_FIRST[MS_COUNT + 1] = {MI_COLOR, MI_LIGHTS, MI_LOWCUT, MI_ADV, MI_CLKOUT, MI_CPU1, MI_COUNT};
+#endif
 static int mi_cpu1_have(void)                      /* the second core is running (cpu1.c; the host tests have none) */
 {
 #if FELUCCA_CPU1
@@ -99,6 +120,19 @@ static const char *mi_value(uint32_t i, uint16_t *c)
 #if CLIPPER_SYNTH
     case MI_MPE: return MPE_NAME[mpe_mode % MPE_MODES];
 #endif
+#if BOARD_SMK37
+    case MI_MODE: return daw_on ? "DAW" : "SYNTH";   /* (smk_daw.h: < + > too) */
+    case MI_DCH: {
+        static char b[4];
+        fmt_int(b, daw_ch);
+        return b;
+    }
+    case MI_LOCAL:
+        *c = daw_on ? C_HI : C_DIM;               /* (DAW mode only) */
+        return daw_local ? "ON" : "OFF";
+    case MI_DMAP: return daw_user ? "USER" : "DEFAULT";
+    case MI_KREL: return daw_rel ? "RELATIVE" : "ABSOLUTE";
+#endif
     default:
         *c = C_DIM;
         return "";                                    /* (an action: OCT+ opens it) */
@@ -121,6 +155,10 @@ static void draw_menu(void)
                    step_adv_off * 236887691u
 #if CLIPPER_SYNTH
                    + mpe_mode * 2654435761u
+#endif
+#if BOARD_SMK37
+                   + daw_on * 1000003u + daw_ch * 2000029u + daw_local * 3000017u + daw_user * 4000037u +
+                   daw_rel * 5000011u
 #endif
         ;
     if (!ui.force && sig == ui.menu_sig)
@@ -301,6 +339,28 @@ static void mi_set(uint32_t i, int32_t s)
         else if (!s)
             mpe_mode = (uint8_t)((mpe_mode + 1u) % MPE_MODES);
         mpe_reset();
+        break;
+#endif
+#if BOARD_SMK37
+    case MI_MODE:                                      /* DAW <-> SYNTH (right DAW, left SYNTH, OCT+ switches) */
+        daw_set(s > 0 ? 1u : s < 0 ? 0u : !daw_on, 0);
+        break;
+    case MI_DCH:                                       /* the keys' channel 1..16; OCT+ the next, round */
+        daw_ch = (uint8_t)(s > 0 ? (daw_ch < 16u ? daw_ch + 1u : 16u) : s < 0 ? (daw_ch > 1u ? daw_ch - 1u : 1u)
+                                 : daw_ch % 16u + 1u);
+        break;
+    case MI_LOCAL:                                     /* the keys and NOTE pads also play, in DAW mode */
+        daw_local = (uint8_t)(s > 0 ? 1u : s < 0 ? 0u : !daw_local);
+        break;
+    case MI_DMAP:                                      /* the map in use: the DEFAULT or the USER's */
+        daw_user = (uint8_t)(s > 0 ? 1u : s < 0 ? 0u : !daw_user);
+        break;
+    case MI_KREL:                                      /* the knobs: ABSOLUTE (0..127) or RELATIVE (64 +- steps) */
+        daw_rel = (uint8_t)(s > 0 ? 1u : s < 0 ? 0u : !daw_rel);
+        break;
+    case MI_DEDIT:                                     /* the map editor (ui_daw.c): OCT+ opens it */
+        if (!s)
+            daw_edit_open();
         break;
 #endif
     case MI_NOTES:

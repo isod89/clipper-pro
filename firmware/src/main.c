@@ -137,6 +137,10 @@ static void smk_faders(void)
 {
     static uint8_t last[4] = {0xFF, 0xFF, 0xFF, 0xFF};
     uint32_t i;
+    if (daw_on) {                                         /* DAW mode: the faders send MIDI (ui_daw.c); back from it */
+        smk_fbank_new = 1;                                /* each waits to move again */
+        return;
+    }
     if (smk_fbank_new) {                                  /* a new bank: wait for each fader to move */
         smk_fbank_new = 0;
         for (i = 0; i < 4u; i++)

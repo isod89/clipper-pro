@@ -751,6 +751,10 @@ static int ed_backup(uint32_t cmd, const uint8_t *a, uint32_t na)   /* no flash:
 #if CLIPPER_SYNTH
 #include "editor_fmx.c"                               /* v12 (Clipper 0.6): the FMX patches (90..92) */
 #endif
+#if BOARD_SMK37
+#include "editor_daw.c"                               /* SMK-37: DAW mode's settings and map (80, 81), the stock
+                                                       * mapping's release (82) */
+#endif
 
 static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0 and F7 */
 {
@@ -778,6 +782,12 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
     }
 #if CLIPPER_SYNTH
     if (ed_fmx_handle(cmd, a, na) || ed_mseq_handle(cmd, a, na)) {   /* v12: the FMX patches; v13: the MOD SEQ */
+        ed_send();
+        return;
+    }
+#endif
+#if BOARD_SMK37
+    if (ed_daw_handle(cmd, a, na)) {                       /* SMK-37: DAW mode */
         ed_send();
         return;
     }
