@@ -2478,7 +2478,9 @@ static void audition_block(void)
 /* DAW mode (smk_daw.h), the audio context's part: the 37 keys and the 16 pads. A key: a note on CHANNEL, C3 (48) the
  * lowest at octave 0 (OCT- / OCT+), at its velocity; a pad: its entry of the pad bank. LOCAL ON: a key also plays the
  * selected track, a NOTE pad the drum kit (a GM drum note). What a press sent, its release ends, whatever changed
- * meanwhile (the map, the bank, LOCAL, the mode). While the map is edited (daw_edit) a pad only picks itself */
+ * meanwhile (the map, the bank, LOCAL, the mode). While the map is edited (daw_edit) a pad only picks itself.
+ * GLOB held: the first 16 keys pick CHANNEL (key i = channel i + 1), no MIDI (ui_daw.c; the channel saves once quiet) */
+static uint8_t settings_later;                    /* panel.c (its settings; GLOB + key keeps CHANNEL once quiet) */
 static uint8_t daw_isr;                           /* the mode the keys last ran in (follows daw_on) */
 static uint8_t daw_edit;                          /* the map editor is up (ui_daw.c): 1 waiting for a control, 2 setting one */
 static int8_t daw_oct;                            /* the keys' octave, -3..3 (OCT- / OCT+) */
@@ -2491,6 +2493,7 @@ static uint8_t daw_plocal[SMK_NPAD];              /* a pad's LOCAL drum note + 1
 static uint16_t daw_pdown;                        /* pads held (the lights) */
 static uint8_t daw_tog[DAW_N];                    /* CC TOGGLE states (pads here, buttons ui_daw.c) */
 static uint32_t daw_tog_t[DAW_N] __attribute__((section(".pool")));   /* (their last flip, ms | 1) */
+static volatile uint8_t daw_glob;                 /* GLOB held: the first 16 keys pick CHANNEL (ui_daw.c sets it) */
 static volatile uint8_t daw_touch_pad;            /* a pad hit: entry + 1 (the editor picks it; the screen shows it) */
 static volatile uint16_t daw_last, daw_last_v;    /* the last control: entry + 1 (DAW_KEYS + 1: a key), the value sent */
 static volatile uint32_t daw_last_n;              /* (bumped by each: the screen redraws) */
@@ -2504,6 +2507,14 @@ static void daw_key(uint32_t k, uint32_t v)       /* keybed key k (0 = the lowes
 {
     if (k >= FM1_NKEY)
         return;
+    if (daw_glob) {                               /* GLOB + key 1..16: CHANNEL 1..16, no MIDI (ui_daw.c) */
+        if (v && k < 16u && !daw_knote[k]) {
+            daw_ch = (uint8_t)(k + 1u);
+            settings_later = 1;
+            daw_shown(DAW_KEYS, 0);
+        }
+        return;
+    }
     if (!v) {
         if (!daw_knote[k])
             return;

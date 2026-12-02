@@ -113,7 +113,8 @@ every control sends MIDI over USB (and the TRS jack) instead of playing the soun
 screen says which mode you are in for a moment.
 
 - **The 37 keys** are a piano keyboard: C3 the lowest at octave 0, OCT- / OCT+ the octave (both together: 0), on
-  **CHANNEL** (HOME menu > MIDI > CHANNEL, 1..16).
+  **CHANNEL** (HOME menu > MIDI > CHANNEL, 1..16). **GLOB** held: the first 16 keys pick the channel by place
+  (key 1 = channel 1 … key 16 = channel 16, its LED on; the key itself sends nothing), and the channel is kept.
 - **The 8 knobs** (KNOB BANK: bank A / B), the **4 faders** (FADER BANK: A / B) and the **16 pads** (both bank buttons
   together: the pads' bank) send what the **CC MAP** says. The default: the knobs CC 70..77 (bank B 102..109), the
   faders CC 20..23 (B 24..27), the pads notes on channel 10 (PAD 1..8 the top row, PAD 9..16 the bottom row), the

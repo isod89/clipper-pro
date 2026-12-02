@@ -11,7 +11,8 @@
  *   OCT+ the next control, OCT- done. The editor edits the USER map and puts it in use (CC MAP USER).
  * The screen: the mode, CHANNEL, LOCAL, the last control touched (its message and value), the banks, the eight knobs
  * as bars. The pads light by kind (NOTE bank A blue, B green; CC yellow; a CC TOGGLE lit while on; OFF faint), held:
- * bright. The sequencer stops on the way in; MIDI IN still plays the sound (a sound module for the DAW).
+ * bright. The sequencer stops on the way in; MIDI IN still plays the sound (a sound module for the DAW). GLOB held
+ * (its LED on): the first 16 keys pick CHANNEL 1..16, no MIDI; the channel is kept.
  * Clipper Pro: the wheels and the pedal live in the audio context (seq.c smk_perf_block), so daw_wheels is called
  * from there; no KNOB LAYOUT (the editor's knobs are the screen's four dials, printed K5..K8); no console bled. */
 
@@ -384,6 +385,13 @@ static void daw_input(uint32_t pressed, uint32_t now)
             daw_oct = (int8_t)(daw_oct < 3 ? daw_oct + 1 : 3);
         ui.force = 1;
     }
+    {                                             /* GLOB held: the first 16 keys pick CHANNEL (seq.c daw_key) */
+        uint32_t g = (cur >> panel.btn[B_GLO]) & 1u;
+        if (g != daw_glob) {
+            daw_glob = (uint8_t)g;
+            ui.force = 1;
+        }
+    }
     for (b = 0; b < DAW_NBTN; b++) {              /* the buttons; < > when let go, if not both */
         uint32_t bit = 1u << daw_btn_id(b), arrow = b < 2u;
         if (pressed & bit) {
@@ -431,6 +439,8 @@ static void daw_leds(void)
     fm1_led[panel.btn[B_OCTDN]] = daw_edit ? 0u : daw_oct < 0;
     fm1_led[panel.btn[B_OCTUP]] = daw_edit ? 0u : daw_oct > 0;
     fm1_led[panel.btn[B_HOME]] = daw_edit ? blink : daw_local;   /* PATCH: LOCAL ON (the editor: blinks) */
+    if (!daw_edit)
+        fm1_led[panel.btn[B_GLO]] = daw_glob;   /* GLOB: CHANNEL pick on the first 16 keys */
     for (c = 0; c < DAW_NBTN; c++) {
         uint32_t i = DAW_BTN0 + c, id = daw_btn_id(c);
         daw_ent_t e = daw_ent(i);
